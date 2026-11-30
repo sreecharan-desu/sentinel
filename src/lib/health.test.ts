@@ -32,46 +32,84 @@ function snapshot(rows: Record<string, unknown>[]): Snapshot {
   };
 }
 
-test("a run with every field populated reports no issues", () => {
+test("thin-run detector: populated rows report no issues", () => {
   const issues = detectIssues([{ name: "Earbuds", price: 10, rating: 4.5 }], def.fields);
   assert.deepEqual(issues, []);
 });
 
-test("a run that returns rows but empty fields is caught", () => {
+test("thin-run detector: empty-string and null fields trip field_null", () => {
   const issues = detectIssues([{ name: "", price: null, rating: 4.5 }], def.fields);
   assert.deepEqual(issues, ["field_null:name", "field_null:price"]);
 });
 
-test("zero rows is reported as broken, not degraded", () => {
+test("thin-run detector: literal undefined string counts as empty", () => {
+  const issues = detectIssues(
+    [{ name: "undefined", price: "undefined", rating: 4.5 }],
+    def.fields,
+  );
+  assert.deepEqual(issues, ["field_null:name", "field_null:price"]);
+});
+
+test("thin-run detector: a field empty on every row is flagged", () => {
+  const rows = [
+    { name: "A", price: null, rating: 1 },
+    { name: "B", price: "", rating: 2 },
+    { name: "C", price: undefined, rating: 3 },
+  ];
+  assert.deepEqual(detectIssues(rows, def.fields), ["field_null:price"]);
+});
+
+test("thin-run detector: zero rows is broken, not degraded", () => {
   const issues = detectIssues([], def.fields);
   assert.deepEqual(issues, ["empty_result"]);
   assert.equal(healthFromIssues(issues), "broken");
 });
 
-test("null fields degrade the collector instead of breaking it", () => {
+test("thin-run detector: null fields degrade instead of break", () => {
   assert.equal(healthFromIssues(["field_null:price"]), "degraded");
   assert.equal(healthFromIssues([]), "healthy");
 });
 
-test("Scraper Studio field aliases count as present", () => {
+test("thin-run detector: Scraper Studio field aliases count as present", () => {
   const rows = [{ product_name: "Earbuds", price: 10, rating: 4.5 }];
   assert.deepEqual(detectIssues(rows, ["name", "price", "rating"]), []);
 });
 
-test("one populated row is enough to consider a field healthy", () => {
+test("thin-run detector: one populated row keeps a field healthy", () => {
   const rows = [{ name: "", price: 10 }, { name: "Earbuds", price: 12 }];
   assert.deepEqual(detectIssues(rows, ["name", "price"]), []);
 });
 
-test("the heal prompt names only the fields that actually failed", () => {
+test("heal-prompt builder: failed fields in, narrow prompt out", () => {
   const prompt = healPromptFor(def, ["field_null:price", "field_null:rating"]);
-  assert.match(prompt, /price, rating/);
-  assert.match(prompt, /same Collector ID/);
+  assert.equal(
+    prompt,
+    "These fields return null/empty after a page change: price, rating. Re-capture them from the current markup while keeping existing fields (name, price, rating) and the same Collector ID.",
+  );
 });
 
-test("an empty result asks for navigation to be re-established", () => {
+test("heal-prompt builder: field_missing issues are treated like field_null", () => {
+  const prompt = healPromptFor(def, ["field_missing:name"]);
+  assert.equal(
+    prompt,
+    "These fields return null/empty after a page change: name. Re-capture them from the current markup while keeping existing fields (name, price, rating) and the same Collector ID.",
+  );
+});
+
+test("heal-prompt builder: empty result asks to re-establish navigation", () => {
   const prompt = healPromptFor(def, ["empty_result"]);
-  assert.match(prompt, /returned no rows/);
+  assert.equal(
+    prompt,
+    "The scraper returned no rows for https://example.com/product. Re-establish navigation and extraction for: name, price, rating. Keep the same output field names.",
+  );
+});
+
+test("heal-prompt builder: unknown issues fall back to a generic restore prompt", () => {
+  const prompt = healPromptFor(def, ["timeout"]);
+  assert.equal(
+    prompt,
+    "Extraction quality degraded on https://example.com/product. Restore reliable values for: name, price, rating.",
+  );
 });
 
 test("the diff reports fields recovered by a heal", () => {
