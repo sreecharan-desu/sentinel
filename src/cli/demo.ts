@@ -1,7 +1,7 @@
 /**
- * End-to-end Scrape-Verse demo path (Bright Data official heal pattern):
- * create (name+price) → run → heal (+description/image/rating) → run again
- * Same Collector ID the whole way.
+ * End-to-end demo path:
+ * create (name+price) → run → heal (+description/image/rating) → run again.
+ * The Collector ID stays the same the whole way.
  */
 import { getCollector, loadCollectors, saveCollectors } from "../lib/store";
 import { createCollector, healCollector, runCollector } from "../pipeline/sentinel";
@@ -29,7 +29,7 @@ async function main() {
   const first = await runCollector(def);
   console.log(first.rows[0] ?? first);
 
-  console.log("\nStep 3/4 — heal in place (extend schema, SAME c_*)");
+  console.log("\nStep 3/4 — heal in place (extend schema, same collector ID)");
   const heal = await healCollector(
     getCollector("shopalto-pdp") ?? def,
     "Also capture description, image url and rating alongside the existing name and price.",
@@ -38,13 +38,15 @@ async function main() {
   console.log({ status: heal.status, collectorId: heal.collectorId });
 
   console.log("\nStep 4/4 — run again and prove fields expanded");
-  const second = await runCollector(getCollector("shopalto-pdp")!);
+  const current = getCollector("shopalto-pdp");
+  if (!current) throw new Error("shopalto-pdp missing after heal");
+  const second = await runCollector(current);
   console.log(second.rows[0] ?? second);
 
   console.log("\nDemo complete. Collector ID never changed:", second.collectorId);
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

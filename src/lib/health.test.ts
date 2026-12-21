@@ -75,6 +75,22 @@ test("thin-run detector: Scraper Studio field aliases count as present", () => {
   assert.deepEqual(detectIssues(rows, ["name", "price", "rating"]), []);
 });
 
+test("thin-run detector: docs aliases count as present", () => {
+  const rows = [
+    {
+      section_title: "Install",
+      section_description: "Getting started",
+      section_links: [{ link_url: "https://docs.example.com/install" }],
+    },
+  ];
+  assert.deepEqual(detectIssues(rows, ["title", "description", "url"]), []);
+});
+
+test("thin-run detector: image alias counts as present", () => {
+  const rows = [{ image: "https://example.com/a.png" }];
+  assert.deepEqual(detectIssues(rows, ["image_url"]), []);
+});
+
 test("thin-run detector: one populated row keeps a field healthy", () => {
   const rows = [{ name: "", price: 10 }, { name: "Earbuds", price: 12 }];
   assert.deepEqual(detectIssues(rows, ["name", "price"]), []);
@@ -123,6 +139,14 @@ test("the diff reports fields recovered by a heal", () => {
 
 test("comparing against a missing snapshot yields no diff", () => {
   assert.deepEqual(diffSnapshots(undefined, snapshot([{ name: "x" }])), []);
+});
+
+test("diffSnapshots reports added and removed fields", () => {
+  const before = snapshot([{ name: "Earbuds" }]);
+  const after = snapshot([{ name: "Earbuds", rating: 4.5 }]);
+  assert.deepEqual(diffSnapshots(before, after), [
+    { field: "rating", before: null, after: 4.5 },
+  ]);
 });
 
 test("a wrapped list becomes one row per item, keeping the wrapper's context", () => {

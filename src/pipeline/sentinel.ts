@@ -1,4 +1,5 @@
 import { readFileSync, existsSync } from "node:fs";
+import { assertHttpUrl } from "../lib/args";
 import { asRows, extractCollectorId, extractJsonPayload, runBdata } from "../lib/bdata";
 import { detectIssues, diffSnapshots, healPromptFor, healthFromIssues } from "../lib/health";
 import {
@@ -16,7 +17,7 @@ function stamp(prefix: string) {
 }
 
 /** Map Bright Data schema quirks onto our expected field names. */
-function normalizeRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+export function normalizeRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
   return rows.map((row) => {
     const next: Record<string, unknown> = { ...row };
     if (next.name == null && next.product_name != null) next.name = next.product_name;
@@ -88,6 +89,7 @@ function loadRowsFromRun(stdout: string, outputPath: string): Record<string, unk
 }
 
 export async function createCollector(def: CollectorDef): Promise<CollectorDef> {
+  assertHttpUrl(def.url);
   const result = await runBdata([
     "scraper",
     "create",
@@ -122,6 +124,7 @@ export async function runCollector(def: CollectorDef, url = def.url): Promise<Sn
   if (!def.collectorId) {
     throw new Error(`Collector ${def.id} has no collectorId yet — run create first`);
   }
+  assertHttpUrl(url);
 
   const outputPath = `data/runs/${stamp(`raw_${def.id}`)}.json`;
   const result = await runBdata([
@@ -172,6 +175,7 @@ export async function healCollector(
   if (!def.collectorId) {
     throw new Error(`Collector ${def.id} has no collectorId`);
   }
+  assertHttpUrl(url);
 
   const issues = listSnapshots(def.id)[0]?.issues ?? ["manual_heal"];
   const healPrompt = prompt ?? healPromptFor(def, issues);

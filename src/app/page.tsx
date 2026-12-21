@@ -1,14 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CollectorDef, HealEvent, Snapshot } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { CollectorDef, DashboardState, HealEvent, Snapshot } from "@/lib/types";
 
-type State = {
-  collectors: CollectorDef[];
-  snapshots: Snapshot[];
-  heals: HealEvent[];
-  generatedAt: string;
-};
+type State = DashboardState;
 
 type Step =
   | { kind: "run"; at: string; snapshot: Snapshot }
@@ -45,10 +40,11 @@ export default function HomePage() {
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   useEffect(() => {
-    const stored = (localStorage.getItem("theme") as ThemeMode | null) ?? "dark";
-    setTheme(stored);
-    document.documentElement.classList.toggle("dark", stored === "dark");
-    document.documentElement.classList.toggle("light", stored === "light");
+    const stored = localStorage.getItem("theme");
+    const nextTheme: ThemeMode = stored === "light" ? "light" : "dark";
+    setTheme(nextTheme);
+    document.documentElement.classList.toggle("dark", nextTheme === "dark");
+    document.documentElement.classList.toggle("light", nextTheme === "light");
   }, []);
 
   useEffect(() => {
@@ -56,9 +52,16 @@ export default function HomePage() {
     const load = async () => {
       try {
         const res = await fetch("/api/state", { cache: "no-store" });
-        if (!res.ok) throw new Error(`Could not load data (${res.status})`);
-        const json = (await res.json()) as State;
+        const json: unknown = await res.json();
+        if (!res.ok) {
+          const detail =
+            json && typeof json === "object" && "error" in json && typeof json.error === "string"
+              ? json.error
+              : `Could not load data (${res.status})`;
+          throw new Error(detail);
+        }
         if (!alive) return;
+        if (!isDashboardState(json)) throw new Error("Dashboard returned an unexpected payload");
         setState(json);
         setError(null);
       } catch (e) {
@@ -686,6 +689,12 @@ function HealStep({ event }: { event: HealEvent }) {
 function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 
+  useEffect(() => {
+    if (state === "idle") return;
+    const timer = setTimeout(() => setState("idle"), 1600);
+    return () => clearTimeout(timer);
+  }, [state]);
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
@@ -693,7 +702,6 @@ function CopyButton({ value, label = "Copy" }: { value: string; label?: string }
     } catch {
       setState("failed");
     }
-    setTimeout(() => setState("idle"), 1600);
   };
 
   return (
@@ -724,7 +732,7 @@ function Metric({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
       <dt className="text-xs text-secondary">{label}</dt>
@@ -733,12 +741,32 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+function isDashboardState(value: unknown): value is State {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    Array.isArray(record.collectors) &&
+    Array.isArray(record.snapshots) &&
+    Array.isArray(record.heals) &&
+    typeof record.generatedAt === "string"
+  );
+}
+
 function humanHealStatus(status: HealEvent["status"]) {
-  if (status === "done") return "Healed, same Collector ID";
-  if (status === "awaiting_approval") return "Waiting for approval";
-  if (status === "started") return "Running";
-  if (status === "failed") return "Failed";
-  return status;
+  switch (status) {
+    case "done":
+      return "Healed, same Collector ID";
+    case "awaiting_approval":
+      return "Waiting for approval";
+    case "started":
+      return "Running";
+    case "failed":
+      return "Failed";
+    default: {
+      const exhaustive: never = status;
+      return exhaustive;
+    }
+  }
 }
 
 function formatWhen(value?: string) {

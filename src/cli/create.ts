@@ -1,11 +1,12 @@
 import { createCollector } from "../pipeline/sentinel";
-import { getCollector, loadCollectors, saveCollectors, upsertCollector } from "../lib/store";
+import { assertCollectorKey, positionalKey } from "../lib/args";
+import { getCollector, loadCollectors, saveCollectors } from "../lib/store";
 import type { CollectorDef } from "../lib/types";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 async function main() {
-  const key = process.argv[2] ?? "shopalto-pdp";
+  const key = assertCollectorKey(positionalKey(process.argv, "shopalto-pdp") ?? "shopalto-pdp");
   let def = getCollector(key);
 
   if (!def) {
@@ -33,12 +34,11 @@ async function main() {
   console.log(`This usually takes 5–15 minutes. Leave it running.\n`);
 
   const created = await createCollector(def);
-  upsertCollector(created);
   console.log(`\nCollector ID: ${created.collectorId}`);
-  console.log("Pin this ID — heal keeps the SAME ID when the page changes.");
+  console.log("Pin this ID — heal keeps the same ID when the page changes.");
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

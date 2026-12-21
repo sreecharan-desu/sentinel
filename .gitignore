@@ -1,14 +1,16 @@
 node_modules/
 .next/
+out/
 .env
 .env.local
 .env*.local
+!.env.example
 .DS_Store
 *.log
-.cursor/*
-!.cursor/rules/
+.cursor/
 .vercel/
 tsconfig.tsbuildinfo
+coverage/
 
 # Raw CLI dumps stay local; curated snapshots ship for the demo UI
 data/runs/*
@@ -16,8 +18,6 @@ data/runs/*
 
 # Local notes (not published)
 .local/
-.vercel
-.env*
 
 # Local verification artifacts
 tmp/

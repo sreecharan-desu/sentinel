@@ -22,9 +22,18 @@ export function runBdata(args: string[], opts: { timeoutMs?: number } = {}): Pro
 
     let stdout = "";
     let stderr = "";
+    let settled = false;
+
+    const finish = (result: BdataResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
     const timer = setTimeout(() => {
       child.kill("SIGTERM");
-      resolve({ code: 124, stdout, stderr: stderr + "\n[sentinel] timed out" });
+      finish({ code: 124, stdout, stderr: stderr + "\n[sentinel] timed out" });
     }, timeoutMs);
 
     child.stdout.on("data", (chunk: Buffer) => {
@@ -37,9 +46,15 @@ export function runBdata(args: string[], opts: { timeoutMs?: number } = {}): Pro
       stderr += text;
       process.stderr.write(text);
     });
+    child.on("error", (err) => {
+      finish({
+        code: 1,
+        stdout,
+        stderr: `${stderr}\n[sentinel] failed to start Bright Data CLI: ${err.message}`,
+      });
+    });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr });
+      finish({ code: code ?? 1, stdout, stderr });
     });
   });
 }
@@ -49,22 +64,66 @@ export function extractCollectorId(text: string): string | undefined {
   return match?.[1];
 }
 
-export function extractJsonPayload(text: string): unknown {
-  // Prefer last JSON array/object in the stream (CLI prints progress then payload)
-  const candidates: string[] = [];
-  const arrayMatches = text.match(/\[[\s\S]*\]/g);
-  const objectMatches = text.match(/\{[\s\S]*\}/g);
-  if (arrayMatches) candidates.push(...arrayMatches);
-  if (objectMatches) candidates.push(...objectMatches);
+function findJsonEnd(text: string, start: number): number {
+  const open = text[start];
+  if (open !== "{" && open !== "[") return -1;
 
-  for (let i = candidates.length - 1; i >= 0; i--) {
-    try {
-      return JSON.parse(candidates[i]!);
-    } catch {
-      // keep trying
+  const stack = [open];
+  let inString = false;
+  let escape = false;
+
+  for (let i = start + 1; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escape) {
+        escape = false;
+      } else if (ch === "\\") {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      stack.push(ch);
+      continue;
+    }
+    if (ch === "}" || ch === "]") {
+      const last = stack.pop();
+      if ((ch === "}" && last !== "{") || (ch === "]" && last !== "[")) return -1;
+      if (stack.length === 0) return i + 1;
     }
   }
-  throw new Error("Could not parse JSON from Bright Data CLI output");
+  return -1;
+}
+
+export function extractJsonPayload(text: string): unknown {
+  // Prefer the last JSON array/object in the stream (CLI prints progress, then payload)
+  let last: unknown;
+  let found = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch !== "{" && ch !== "[") continue;
+    const end = findJsonEnd(text, i);
+    if (end < 0) continue;
+    try {
+      last = JSON.parse(text.slice(i, end));
+      found = true;
+      i = end - 1;
+    } catch {
+      // keep scanning
+    }
+  }
+
+  if (!found) {
+    throw new Error("Could not parse JSON from Bright Data CLI output");
+  }
+  return last;
 }
 
 export function asRows(payload: unknown): Record<string, unknown>[] {

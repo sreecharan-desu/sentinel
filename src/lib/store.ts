@@ -1,53 +1,103 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
+import type { ZodType } from "zod";
+import {
+  collectorSchema,
+  collectorsSchema,
+  formatZodError,
+  healEventSchema,
+  healsSchema,
+  snapshotSchema,
+} from "./schema";
 import type { CollectorDef, HealEvent, Snapshot } from "./types";
 
-const ROOT = process.cwd();
-const DATA = join(ROOT, "data");
-const REGISTRY = join(DATA, "collectors.json");
-const SNAPSHOTS = join(DATA, "snapshots");
-const RUNS = join(DATA, "runs");
-const HEALS = join(DATA, "heals.json");
+function dataDir(): string {
+  const override = process.env.SENTINEL_DATA_DIR;
+  return override ? resolve(override) : join(process.cwd(), "data");
+}
+
+function registryPath(): string {
+  const override = process.env.SENTINEL_REGISTRY;
+  if (!override) return join(dataDir(), "collectors.json");
+  return isAbsolute(override) ? override : resolve(override);
+}
+
+function snapshotsDir(): string {
+  return join(dataDir(), "snapshots");
+}
+
+function runsDir(): string {
+  return join(dataDir(), "runs");
+}
+
+function healsPath(): string {
+  return join(dataDir(), "heals.json");
+}
 
 function ensureDirs() {
-  for (const dir of [DATA, SNAPSHOTS, RUNS]) {
+  for (const dir of [dataDir(), snapshotsDir(), runsDir()]) {
     mkdirSync(dir, { recursive: true });
   }
-  if (!existsSync(join(SNAPSHOTS, ".gitkeep"))) {
-    writeFileSync(join(SNAPSHOTS, ".gitkeep"), "");
+  const snapshotKeep = join(snapshotsDir(), ".gitkeep");
+  const runKeep = join(runsDir(), ".gitkeep");
+  if (!existsSync(snapshotKeep)) writeFileSync(snapshotKeep, "");
+  if (!existsSync(runKeep)) writeFileSync(runKeep, "");
+}
+
+function readJsonFile<T>(path: string, schema: ZodType<T>, label: string): T {
+  const raw = readFileSync(path, "utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(
+      `${label} is invalid JSON. Fix trailing commas or restore from git. ${err instanceof Error ? err.message : err}`,
+    );
   }
-  if (!existsSync(join(RUNS, ".gitkeep"))) {
-    writeFileSync(join(RUNS, ".gitkeep"), "");
+  const result = schema.safeParse(parsed);
+  if (!result.success) {
+    throw new Error(`${label} failed validation: ${formatZodError(result.error)}`);
+  }
+  return result.data;
+}
+
+function assertSafeId(id: string, label: string) {
+  if (!id || id.includes("/") || id.includes("\\") || id.includes("..")) {
+    throw new Error(`Refusing to write ${label} with unsafe id: ${id}`);
   }
 }
 
 export function loadCollectors(): CollectorDef[] {
   ensureDirs();
-  if (!existsSync(REGISTRY)) {
+  const path = registryPath();
+  if (!existsSync(path)) {
     return [];
   }
-  const raw = readFileSync(REGISTRY, "utf8");
-  try {
-    return JSON.parse(raw) as CollectorDef[];
-  } catch (err) {
-    throw new Error(
-      `data/collectors.json is invalid JSON. Fix trailing commas or restore from git. ${err instanceof Error ? err.message : err}`,
-    );
-  }
+  return readJsonFile(path, collectorsSchema, path);
 }
 
 export function saveCollectors(collectors: CollectorDef[]) {
   ensureDirs();
-  writeFileSync(REGISTRY, JSON.stringify(collectors, null, 2) + "\n");
+  const parsed = collectorsSchema.parse(collectors);
+  writeFileSync(registryPath(), JSON.stringify(parsed, null, 2) + "\n");
 }
 
 export function upsertCollector(next: CollectorDef) {
+  const parsed = collectorSchemaParse(next);
   const all = loadCollectors();
-  const idx = all.findIndex((c) => c.id === next.id);
-  if (idx >= 0) all[idx] = next;
-  else all.push(next);
+  const idx = all.findIndex((c) => c.id === parsed.id);
+  if (idx >= 0) all[idx] = parsed;
+  else all.push(parsed);
   saveCollectors(all);
-  return next;
+  return parsed;
+}
+
+function collectorSchemaParse(next: CollectorDef): CollectorDef {
+  const result = collectorSchema.safeParse(next);
+  if (!result.success) {
+    throw new Error(`Collector ${next.id} failed validation: ${formatZodError(result.error)}`);
+  }
+  return result.data;
 }
 
 export function getCollector(id: string) {
@@ -56,36 +106,49 @@ export function getCollector(id: string) {
 
 export function saveSnapshot(snapshot: Snapshot) {
   ensureDirs();
-  const path = join(SNAPSHOTS, `${snapshot.id}.json`);
-  writeFileSync(path, JSON.stringify(snapshot, null, 2) + "\n");
+  assertSafeId(snapshot.id, "snapshot");
+  const parsed = snapshotSchema.parse(snapshot);
+  const path = join(snapshotsDir(), `${parsed.id}.json`);
+  writeFileSync(path, JSON.stringify(parsed, null, 2) + "\n");
   return path;
 }
 
 export function listSnapshots(collectorKey?: string): Snapshot[] {
   ensureDirs();
-  const files = readdirSync(SNAPSHOTS).filter((f) => f.endsWith(".json"));
+  const files = readdirSync(snapshotsDir()).filter((f) => f.endsWith(".json"));
   const snaps = files
-    .map((f) => JSON.parse(readFileSync(join(SNAPSHOTS, f), "utf8")) as Snapshot)
+    .map((f) => readJsonFile(join(snapshotsDir(), f), snapshotSchema, `snapshots/${f}`))
     .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt));
   return collectorKey ? snaps.filter((s) => s.collectorKey === collectorKey) : snaps;
 }
 
 export function loadHeals(): HealEvent[] {
   ensureDirs();
-  if (!existsSync(HEALS)) return [];
-  return JSON.parse(readFileSync(HEALS, "utf8")) as HealEvent[];
+  const path = healsPath();
+  if (!existsSync(path)) return [];
+  return readJsonFile(path, healsSchema, path);
 }
 
 export function appendHeal(event: HealEvent) {
+  const parsed = healEventSchemaParse(event);
   const all = loadHeals();
-  all.unshift(event);
-  writeFileSync(HEALS, JSON.stringify(all, null, 2) + "\n");
-  return event;
+  all.unshift(parsed);
+  writeFileSync(healsPath(), JSON.stringify(all, null, 2) + "\n");
+  return parsed;
+}
+
+function healEventSchemaParse(event: HealEvent): HealEvent {
+  const result = healEventSchema.safeParse(event);
+  if (!result.success) {
+    throw new Error(`Heal event ${event.id} failed validation: ${formatZodError(result.error)}`);
+  }
+  return result.data;
 }
 
 export function saveRunLog(name: string, payload: unknown) {
   ensureDirs();
-  const path = join(RUNS, `${name}.json`);
+  assertSafeId(name, "run log");
+  const path = join(runsDir(), `${name}.json`);
   writeFileSync(path, JSON.stringify(payload, null, 2) + "\n");
   return path;
 }

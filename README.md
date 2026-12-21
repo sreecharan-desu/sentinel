@@ -3,41 +3,74 @@
 [![CI](https://github.com/sreecharan-desu/sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/sreecharan-desu/sentinel/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Watches Bright Data Scraper Studio collectors and heals them in place when a run comes back with empty fields.
+Self-healing pipeline for Bright Data Scraper Studio collectors: detect empty fields, heal the same collector in place, re-run, and diff.
 
 **Live:** [sentinel-five-eosin.vercel.app](https://sentinel-five-eosin.vercel.app)
 
-## How a heal run works
+## What it does
 
-1. Run the collector and snapshot the rows.
-2. Score the snapshot: no rows → broken; a field null/empty on every row → degraded.
-3. Build a heal prompt from only the failed fields (`healPromptFor` in `src/lib/health.ts`).
-4. Heal the same collector id in place (the `c_*` does not change).
-5. Re-run, snapshot again, and diff before vs after.
+- Runs a pinned collector (`c_*`) and snapshots the rows.
+- Scores the snapshot. No rows is broken. A field that is empty on every row is degraded.
+- Builds a heal prompt from only the failed fields.
+- Heals that collector in place, so the ID does not change.
+- Re-runs, snapshots again, and diffs before vs after.
+- Serves a read-only dashboard of sources, heal timeline, and recovered fields.
 
-Sample before/after from a real drift heal: [`examples/earbuds-before-heal.json`](examples/earbuds-before-heal.json) → [`examples/earbuds-after-heal.json`](examples/earbuds-after-heal.json). Matching snapshots live under [`data/snapshots/`](data/snapshots/).
+Sample drift heal: [`examples/earbuds-before-heal.json`](examples/earbuds-before-heal.json) → [`examples/earbuds-after-heal.json`](examples/earbuds-after-heal.json). Matching snapshots live under [`data/snapshots/`](data/snapshots/).
 
-## Run locally
+## Architecture
 
-```bash
-cp .env.example .env   # set BRIGHTDATA_API_KEY, or: npx -p @brightdata/cli bdata login
-npm install
-npm run sentinel:run -- shopalto-pdp
-npm run sentinel:watch -- shopalto-drift
-npm run dev            # http://localhost:3000
+```mermaid
+flowchart LR
+  CLI["CLI / GitHub watch"] --> Pipeline["pipeline/sentinel.ts"]
+  Pipeline --> BData["Bright Data CLI"]
+  BData --> Target["Public page"]
+  Pipeline --> Score["health.ts"]
+  Score -->|issues| Heal["scraper heal, same c_*"]
+  Heal --> Pipeline
+  Pipeline --> Store["data/collectors, snapshots, heals"]
+  Store --> API["GET /api/state"]
+  API --> UI["Dashboard"]
 ```
+
+Watch loop: run → detect → heal → re-run. Create is a one-time step that mints the collector ID.
 
 ## Stack
 
 Next.js 15, React 19, TypeScript, Bright Data CLI, Playwright, Zod, Tailwind CSS 4.
 
+## Local setup
+
+```bash
+cp .env.example .env   # set BRIGHTDATA_API_KEY, or: npx -p @brightdata/cli bdata login
+npm install
+npm run dev            # http://localhost:3000
+```
+
+Useful commands:
+
+```bash
+npm run sentinel:run -- shopalto-pdp
+npm run sentinel:heal -- shopalto-pdp --auto
+npm run sentinel:watch -- shopalto-drift
+npm run sentinel:watch -- shopalto-pdp --url https://example.com/other-page
+```
+
+`BRIGHTDATA_API_KEY` is only required for live collector runs. The dashboard reads committed snapshots from `data/`.
+
+Optional overrides: `SENTINEL_REGISTRY`, `SENTINEL_DATA_DIR`.
+
 ## Tests
 
 ```bash
-npm test          # heal-prompt builder + thin-run detector in src/lib/health.test.ts
+npm run lint
 npm run typecheck
+npm test
+npm run build
 ```
+
+`npm run check` runs that full sequence. `npm run smoke` hits a running dashboard with Playwright.
 
 ## License
 
-MIT
+MIT © SreeCharan Desu

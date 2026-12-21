@@ -1,10 +1,8 @@
 /**
  * Sentinel — self-healing scrape pipeline for Bright Data Scraper Studio.
  *
- * Winning angle for Scrape-Verse:
- * 1. Scraper Studio is the core (c_* Collector ID)
- * 2. Heal keeps the same Collector ID when the page moves
- * 3. Downstream product: snapshots, diffs, heal timeline, cron
+ * Collectors keep a stable `c_*` ID. When extraction breaks, heal rewrites
+ * the same collector in place so schedules and callers keep working.
  */
 
 export type CollectorStatus =
@@ -71,4 +69,11 @@ export interface RunResult {
   healed: boolean;
   healEvent?: HealEvent;
   diff?: DiffEntry[];
+}
+
+export interface DashboardState {
+  collectors: CollectorDef[];
+  snapshots: Snapshot[];
+  heals: HealEvent[];
+  generatedAt: string;
 }
