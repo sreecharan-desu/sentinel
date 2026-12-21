@@ -1,15 +1,13 @@
+import { assertCollectorKey, assertHttpUrl, flagValue, positionalKey } from "../lib/args";
 import { loadCollectors } from "../lib/store";
 import { watchOnce } from "../pipeline/sentinel";
 
-function flag(name: string): string | undefined {
-  const i = process.argv.indexOf(name);
-  return i !== -1 ? process.argv[i + 1] : undefined;
-}
-
 async function main() {
-  const key = process.argv[2]?.startsWith("--") ? undefined : process.argv[2];
+  const rawKey = positionalKey(process.argv);
+  const key = rawKey ? assertCollectorKey(rawKey) : undefined;
   const autoHeal = !process.argv.includes("--no-heal");
-  const url = flag("--url");
+  const urlFlag = flagValue(process.argv, "--url");
+  const url = urlFlag ? assertHttpUrl(urlFlag) : undefined;
   const targets = key ? [key] : loadCollectors().filter((c) => c.collectorId).map((c) => c.id);
 
   if (!targets.length) {
@@ -18,7 +16,7 @@ async function main() {
   }
 
   for (const id of targets) {
-    console.log(`\n══ Watching ${id} ══`);
+    console.log(`\n── Watching ${id} ──`);
     if (url) console.log(`Target override: ${url}`);
     const result = await watchOnce(id, autoHeal, url);
     console.log({
@@ -33,6 +31,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

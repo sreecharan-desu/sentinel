@@ -1,13 +1,9 @@
+import { assertCollectorKey, assertHttpUrl, flagValue, positionalKey, promptFlag } from "../lib/args";
 import { getCollector } from "../lib/store";
 import { healCollector } from "../pipeline/sentinel";
 
-function flag(name: string): string | undefined {
-  const i = process.argv.indexOf(name);
-  return i !== -1 ? process.argv[i + 1] : undefined;
-}
-
 async function main() {
-  const key = process.argv[2]?.startsWith("--") ? "shopalto-pdp" : (process.argv[2] ?? "shopalto-pdp");
+  const key = assertCollectorKey(positionalKey(process.argv, "shopalto-pdp") ?? "shopalto-pdp");
   const auto = process.argv.includes("--auto");
   const def = getCollector(key);
   if (!def?.collectorId) {
@@ -15,9 +11,9 @@ async function main() {
     process.exit(1);
   }
 
-  const url = flag("--url") ?? def.url;
+  const url = assertHttpUrl(flagValue(process.argv, "--url") ?? def.url);
   const prompt =
-    process.argv.find((a) => a.startsWith("--prompt="))?.slice(9) ??
+    promptFlag(process.argv) ??
     "Also capture description, image url and rating alongside the existing name and price. Keep the same Collector ID.";
 
   console.log(`Healing ${def.collectorId} against ${url}`);
@@ -25,10 +21,10 @@ async function main() {
 
   const event = await healCollector(def, prompt, { autoApprove: auto }, url);
   console.log(JSON.stringify(event, null, 2));
-  console.log("\nCollector ID unchanged — that is the Scrape-Verse point.");
+  console.log("\nCollector ID unchanged after heal.");
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });
