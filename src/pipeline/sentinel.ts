@@ -206,9 +206,15 @@ export async function healCollector(
     // ignore parse errors on heal stream
   }
 
+  let approveError: string | undefined;
   if (status === "awaiting_approval" && opts.autoApprove) {
-    await runBdata(["scraper", "approve", def.collectorId, "--url", url]);
-    status = "done";
+    const approve = await runBdata(["scraper", "approve", def.collectorId, "--url", url]);
+    if (approve.code === 0) {
+      status = "done";
+    } else {
+      status = "failed";
+      approveError = (approve.stderr || approve.stdout).slice(0, 500);
+    }
   }
 
   const event: HealEvent = {
@@ -220,7 +226,11 @@ export async function healCollector(
     trigger: prompt ? "manual" : "detected",
     status,
     previewRows,
-    note: result.code === 0 ? "heal command finished" : result.stderr.slice(0, 500),
+    note: approveError
+      ? `approve failed: ${approveError}`
+      : result.code === 0
+        ? "heal command finished"
+        : result.stderr.slice(0, 500),
   };
 
   appendHeal(event);
