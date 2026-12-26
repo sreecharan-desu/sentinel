@@ -42,6 +42,7 @@ export const snapshotSchema: z.ZodType<Snapshot> = z.object({
   rows: z.array(rowSchema),
   ok: z.boolean(),
   issues: z.array(z.string()),
+  warnings: z.array(z.string()).optional(),
 });
 
 export const healEventSchema: z.ZodType<HealEvent> = z.object({
