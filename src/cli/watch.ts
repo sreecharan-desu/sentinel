@@ -23,6 +23,7 @@ async function main() {
       ok: result.snapshot.ok,
       rows: result.snapshot.rowCount,
       issues: result.snapshot.issues,
+      warnings: result.snapshot.warnings,
       healed: result.healed,
       collectorId: result.snapshot.collectorId,
       diffFields: result.diff?.map((d) => d.field) ?? [],

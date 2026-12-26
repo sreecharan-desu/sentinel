@@ -16,6 +16,7 @@ async function main() {
   console.log(`\nRows: ${snap.rowCount}`);
   console.log(`OK: ${snap.ok}`);
   console.log(`Issues: ${snap.issues.join(", ") || "none"}`);
+  console.log(`Warnings: ${snap.warnings?.join(", ") || "none"}`);
   console.log(JSON.stringify(snap.rows.slice(0, 3), null, 2));
 }
 

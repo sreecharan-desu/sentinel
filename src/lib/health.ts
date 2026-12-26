@@ -16,6 +16,10 @@ function fieldValue(row: Record<string, unknown>, field: string): unknown {
   return row[field];
 }
 
+function isEmpty(value: unknown): boolean {
+  return value === null || value === undefined || value === "" || value === "undefined";
+}
+
 export function detectIssues(rows: Record<string, unknown>[], expectedFields: string[]): string[] {
   const issues: string[] = [];
   if (rows.length === 0) {
@@ -24,14 +28,29 @@ export function detectIssues(rows: Record<string, unknown>[], expectedFields: st
   }
 
   for (const field of expectedFields) {
-    const missing = rows.every((row) => {
-      const value = fieldValue(row, field);
-      return value === null || value === undefined || value === "" || value === "undefined";
-    });
+    const missing = rows.every((row) => isEmpty(fieldValue(row, field)));
     if (missing) issues.push(`field_null:${field}`);
   }
 
   return issues;
+}
+
+/**
+ * Fields empty on some rows but not all. These are reported but do not trigger a
+ * heal: a rating or image can be legitimately absent for individual items.
+ */
+export function detectWarnings(
+  rows: Record<string, unknown>[],
+  expectedFields: string[],
+): string[] {
+  const warnings: string[] = [];
+  for (const field of expectedFields) {
+    const missing = rows.filter((row) => isEmpty(fieldValue(row, field))).length;
+    if (missing > 0 && missing < rows.length) {
+      warnings.push(`field_partial:${field}:${missing}/${rows.length}`);
+    }
+  }
+  return warnings;
 }
 
 export function healthFromIssues(issues: string[]): CollectorDef["status"] {
@@ -40,17 +59,48 @@ export function healthFromIssues(issues: string[]): CollectorDef["status"] {
   return "healthy";
 }
 
+const IDENTITY_FIELDS = ["url", "name", "title", "version", "product_name"];
+
+/** A field that is filled in and unique on every row of both snapshots. */
+function identityField(a: Record<string, unknown>[], b: Record<string, unknown>[]) {
+  return IDENTITY_FIELDS.find((field) =>
+    [a, b].every((rows) => {
+      const values = rows.map((row) => row[field]);
+      return !values.some(isEmpty) && new Set(values.map((v) => JSON.stringify(v))).size === rows.length;
+    }),
+  );
+}
+
+/**
+ * Compares every row. Rows are matched by an identity field when one exists, so
+ * reordering is not a change, and by position otherwise. With more than one row
+ * the reported field is prefixed with the row it belongs to.
+ */
 export function diffSnapshots(before?: Snapshot, after?: Snapshot): DiffEntry[] {
   if (!before || !after) return [];
-  const a = before.rows[0] ?? {};
-  const b = after.rows[0] ?? {};
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  const single = before.rows.length <= 1 && after.rows.length <= 1;
+  const key = single ? undefined : identityField(before.rows, after.rows);
+  const index = (rows: Record<string, unknown>[]) =>
+    new Map(rows.map((row, i) => [key ? String(row[key]) : String(i), row]));
+  const left = index(before.rows);
+  const right = index(after.rows);
   const diffs: DiffEntry[] = [];
-  for (const key of keys) {
-    const left = a[key];
-    const right = b[key];
-    if (JSON.stringify(left) !== JSON.stringify(right)) {
-      diffs.push({ field: key, before: left ?? null, after: right ?? null });
+
+  for (const id of new Set([...left.keys(), ...right.keys()])) {
+    const a = left.get(id);
+    const b = right.get(id);
+    if (!single && (!a || !b)) {
+      diffs.push({ field: `[${id}]`, before: a ?? null, after: b ?? null });
+      continue;
+    }
+    for (const field of new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])) {
+      if (JSON.stringify(a?.[field]) !== JSON.stringify(b?.[field])) {
+        diffs.push({
+          field: single ? field : `[${id}].${field}`,
+          before: a?.[field] ?? null,
+          after: b?.[field] ?? null,
+        });
+      }
     }
   }
   return diffs;

@@ -10,7 +10,7 @@ Self-healing pipeline for Bright Data Scraper Studio collectors: detect empty fi
 ## What it does
 
 - Runs a pinned collector (`c_*`) and snapshots the rows.
-- Scores the snapshot. No rows is broken. A field that is empty on every row is degraded.
+- Scores the snapshot. No rows is broken. A field that is empty on every row is degraded. A field empty on only some rows is recorded as a warning and does not trigger a heal.
 - Builds a heal prompt from only the failed fields.
 - Heals that collector in place, so the ID does not change.
 - Re-runs, snapshots again, and diffs before vs after.
@@ -57,6 +57,8 @@ npm run sentinel:watch -- shopalto-pdp --url https://example.com/other-page
 ```
 
 `BRIGHTDATA_API_KEY` is only required for live collector runs. The dashboard reads committed snapshots from `data/`.
+
+The hosted dashboard is therefore a fixed record, not a live monitor: the header shows the date of the newest snapshot. The `Sentinel watch` workflow uploads what it collects as a build artifact and does not commit or redeploy it, so new data appears only after you commit it to `data/`.
 
 Optional overrides: `SENTINEL_REGISTRY`, `SENTINEL_DATA_DIR`.
 

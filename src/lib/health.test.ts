@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   detectIssues,
+  detectWarnings,
   diffSnapshots,
   healPromptFor,
   healthFromIssues,
@@ -178,4 +179,30 @@ test("expansion turns an unusable payload into one the detector passes", () => {
     "field_null:release_date",
   ]);
   assert.deepEqual(detectIssues(expandRows(wrapped, "releases"), fields), []);
+});
+
+test("a field missing from some rows is a warning, not a heal trigger", () => {
+  const rows = [{ name: "A", price: null }, { name: "B", price: 2 }, { name: "C", price: "" }];
+  assert.deepEqual(detectIssues(rows, ["name", "price"]), []);
+  assert.deepEqual(detectWarnings(rows, ["name", "price"]), ["field_partial:price:2/3"]);
+});
+
+test("the diff sees changes beyond the first row and ignores reordering", () => {
+  const before = snapshot([
+    { name: "A", price: 1 },
+    { name: "B", price: 2 },
+  ]);
+  const reordered = snapshot([
+    { name: "B", price: 2 },
+    { name: "A", price: 1 },
+  ]);
+  assert.deepEqual(diffSnapshots(before, reordered), []);
+  const changed = snapshot([
+    { name: "A", price: 1 },
+    { name: "B", price: 3 },
+  ]);
+  assert.deepEqual(diffSnapshots(before, changed), [{ field: "[B].price", before: 2, after: 3 }]);
+  assert.deepEqual(diffSnapshots(before, snapshot([{ name: "A", price: 1 }])), [
+    { field: "[B]", before: { name: "B", price: 2 }, after: null },
+  ]);
 });

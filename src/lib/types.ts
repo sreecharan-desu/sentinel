@@ -43,6 +43,8 @@ export interface Snapshot {
   rows: Record<string, unknown>[];
   ok: boolean;
   issues: string[];
+  /** Fields empty on some rows only. Absent on snapshots taken before this existed. */
+  warnings?: string[];
 }
 
 export interface HealEvent {

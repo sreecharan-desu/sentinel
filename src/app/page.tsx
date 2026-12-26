@@ -149,6 +149,11 @@ export default function HomePage() {
           >
             {theme === "dark" ? "◐" : "◑"}
           </button>
+          {state?.snapshots[0] && (
+            <span className="hidden text-xs text-secondary sm:inline">
+              Data as of {state.snapshots[0].fetchedAt.slice(0, 10)}
+            </span>
+          )}
           <a
             href="https://github.com/sreecharan-desu/aloe"
             target="_blank"
@@ -509,6 +514,7 @@ function RunStep({
     ? new Map(fields.map((f) => [f, score(prior.rows, f)]))
     : undefined;
   const missing = scored.filter((s) => s.present === 0);
+  const partly = scored.filter((s) => s.present > 0 && s.present < snapshot.rowCount);
 
   return (
     <div>
@@ -517,8 +523,19 @@ function RunStep({
           {snapshot.ok ? (
             <>
               The run returned {snapshot.rowCount} row
-              {snapshot.rowCount === 1 ? "" : "s"} and every field the collector was
-              asked for is present.
+              {snapshot.rowCount === 1 ? "" : "s"}
+              {partly.length === 0 ? (
+                <> and every field the collector was asked for is present.</>
+              ) : (
+                <>
+                  , but{" "}
+                  <span className="text-[hsl(var(--warning))]">
+                    {partly.length} field{partly.length === 1 ? " is" : "s are"} missing from
+                    some rows
+                  </span>
+                  .
+                </>
+              )}
             </>
           ) : (
             <>
@@ -606,7 +623,7 @@ function RunStep({
           </div>
           <p className="mt-3 text-xs text-secondary">
             {snapshot.rowCount > 1
-              ? `Counts are rows carrying that field, out of ${snapshot.rowCount}. A field only counts as broken when it is empty in every row.`
+              ? `Counts are rows carrying that field, out of ${snapshot.rowCount}. A field empty on some rows is a warning; a heal is triggered only when it is empty in every row.`
               : "Checked against the fields listed for this collector in data/collectors.json."}
           </p>
         </>

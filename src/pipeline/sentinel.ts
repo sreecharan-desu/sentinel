@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { assertHttpUrl } from "../lib/args";
 import { asRows, extractCollectorId, extractJsonPayload, runBdata } from "../lib/bdata";
-import { detectIssues, diffSnapshots, healPromptFor, healthFromIssues } from "../lib/health";
+import { detectIssues, detectWarnings, diffSnapshots, healPromptFor, healthFromIssues } from "../lib/health";
 import {
   appendHeal,
   getCollector,
@@ -154,6 +154,7 @@ export async function runCollector(def: CollectorDef, url = def.url): Promise<Sn
     rows,
     ok: issues.length === 0,
     issues,
+    warnings: detectWarnings(rows, def.fields),
   };
 
   saveSnapshot(snapshot);
